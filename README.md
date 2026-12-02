@@ -16,7 +16,7 @@ If exposed, revoke the key in LLM Manager and create another.
 
 ## One-command setup
 
-This installs the key into the current user's shell environment and checks that the key can read the ALHarih model list. It does not replace existing agent settings or claim to configure clients that use a different API protocol.
+Run the guided setup, choose the agents you want to connect, select an available model, and choose whether ALHarih should become the default. The setup validates the key against `/models` before changing settings. It requires Node.js 18 or newer.
 
 Linux/macOS (Bash or Zsh):
 
@@ -30,11 +30,11 @@ Windows PowerShell:
 irm https://raw.githubusercontent.com/ALHarih/alharih-llm-guide/main/setup.ps1 | iex
 ```
 
-The setup prompts for an **inference** key without echoing it, validates it against `/models`, and saves it in a per-user configuration file with restricted permissions. Bash/Zsh and PowerShell load the values in new terminal sessions. It sets `ALHARIH_API_KEY`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, and `ALHARIH_MODEL`. Never run these commands from a repository or device you do not trust; inspect the installer source first if you prefer.
+The setup prompts for an **inference** key without echoing it, fetches your available model list, and saves credentials in a per-user file with restricted permissions. Bash/Zsh and PowerShell load the shared environment in future terminal sessions. Never run these commands on a device you do not trust; inspect [setup.sh](./setup.sh), [setup.ps1](./setup.ps1), and [setup.mjs](./setup.mjs) first if you prefer.
 
-The command prepares shared credentials. Each application still needs its provider configured once, as described below. Kilo Code, OpenClaw, Hermes Agent, and VS Code's Custom Endpoint can use the API's OpenAI Chat Completions protocol. Use `https://alharih.com/api/llm/v1` as the base URL and `claude-haiku-4-5-20251001` as the model ID. If an app does not expand environment variables in its provider UI, paste the key there from your secret store rather than assuming this installer changed the app's settings.
+OpenClaw and Hermes Agent can be configured automatically by the wizard. OpenClaw receives a file-backed secret reference; Hermes stores the key in its private `.env` and the endpoint in `config.yaml`. The wizard previews OpenClaw changes before asking whether to apply them. It preserves unrelated provider entries. Kilo Code and VS Code keep their own provider UIs and secret handling, so the wizard gives you the exact values to enter there. For Kilo, choose **OpenAI Compatible**; for VS Code, choose **Chat Completions**.
 
-There is no honest one-command direct setup for every named agent today: Claude Code expects Anthropic Messages, Codex CLI expects the Responses API, while ALHarih currently exposes Chat Completions; Antigravity does not provide a supported generic custom endpoint in its documented CLI-auth flow. The setup command deliberately does not write incompatible URLs into those clients. Supporting them requires ALHarih protocol adapters and a supported custom-provider path in the client. A local shell variable alone does not add that compatibility.
+The wizard explains but does not configure clients whose wire protocol is not served by ALHarih yet: Claude Code requires Anthropic Messages, Codex CLI requires Responses, and Antigravity CLI requires Gemini-compatible requests. ALHarih currently serves Chat Completions. Do not point those clients at the ALHarih endpoint until the matching server adapters are available.
 
 ## API endpoints
 
@@ -148,7 +148,7 @@ Tool support depends on the configured upstream model gateway. The API validates
 
 ### Kilo Code
 
-In **Settings → Providers → Custom provider**, choose **OpenAI Compatible** and use:
+Run the guided setup and select **Kilo Code**, or open **Settings → Providers → Custom provider**, choose **OpenAI Compatible**, and use:
 
 - Base URL: `https://alharih.com/api/llm/v1`
 - API key: your ALHarih inference key
@@ -158,17 +158,26 @@ Enable tool calling for agent mode. Kilo's interface and supported options can c
 
 ### OpenClaw
 
-Add a custom provider to OpenClaw's config. Set streaming usage compatibility because this API supports `stream_options.include_usage`:
+Select **OpenClaw** in the guided setup to preview and apply a file-backed provider entry, or add a custom provider to OpenClaw's config manually. Set streaming usage compatibility because this API supports `stream_options.include_usage`:
 
 ```json5
 {
+  secrets: {
+    providers: {
+      alharih_key: {
+        source: "file",
+        path: "/absolute/path/to/alharih-api-key",
+        mode: "singleValue"
+      }
+    }
+  },
   models: {
     mode: "merge",
     providers: {
       alharih: {
         baseUrl: "https://alharih.com/api/llm/v1",
         api: "openai-completions",
-        apiKey: "${ALHARIH_API_KEY}",
+        apiKey: { source: "file", provider: "alharih_key", id: "value" },
         models: [{
           id: "claude-haiku-4-5-20251001",
           name: "ALHarih Haiku",
@@ -184,20 +193,20 @@ Add a custom provider to OpenClaw's config. Set streaming usage compatibility be
 }
 ```
 
-The cost fields are per-million-token display values; confirm the current tariff in LLM Manager. OpenClaw config interpolation and secret storage depend on how you launch its Gateway. Keep the key in its secret/environment configuration, not a checked-in config file. Set this provider/model as the agent default using the model reference `alharih/claude-haiku-4-5-20251001` if it is not selected automatically.
+The cost fields are per-million-token display values; confirm the current tariff in LLM Manager. Store the key file with owner-only permissions and keep it out of source control. Set this provider/model as the agent default using the model reference `alharih/claude-haiku-4-5-20251001` if it is not selected automatically.
 
 ### Hermes Agent
 
-Hermes Agent supports custom OpenAI-compatible endpoints. Configure its custom provider with API/base URL `https://alharih.com/api/llm/v1`, `key_env: ALHARIH_API_KEY`, transport `chat_completions`, and default model `claude-haiku-4-5-20251001`. Store the environment variable in Hermes' secret environment file. Hermes tools run on the Hermes client; ALHarih only returns requested tool calls.
+Select **Hermes Agent** in the guided setup to add a named OpenAI-compatible provider and store the key in Hermes' private `.env` file. The setup can optionally make it the default model. Hermes tools run on the Hermes client; ALHarih only returns requested tool calls.
 
 ### VS Code, Claude Code, Codex, and Antigravity
 
 - **VS Code:** In **Chat: Manage Language Models → Add Models → Custom Endpoint**, select **Chat Completions**, then set the endpoint to `https://alharih.com/api/llm/v1` and the model ID above. Tool calling and streaming are supported by this API, but agent features still depend on the current VS Code client and account configuration.
 - **Claude Code:** Not directly compatible; it expects Anthropic Messages. Changing its URL alone does not translate the protocol.
 - **Codex CLI:** Not directly compatible as a custom provider; its documented custom provider uses the Responses API, which ALHarih does not expose.
-- **Google Antigravity:** Not directly compatible; its custom endpoint setting expects Gemini-compatible API behavior.
+- **Google Antigravity CLI:** It supports Gemini-compatible custom endpoints, but ALHarih currently exposes only Chat Completions. The guided setup therefore does not configure it.
 
-An adapter can translate protocols, but its exact setup and tool-call behavior must be tested before relying on it. Do not paste an ALHarih key into third-party services unless you trust their key handling and data policies. See the official [VS Code custom endpoint guide](https://code.visualstudio.com/docs/agent-customization/model-providers), [OpenClaw custom providers](https://docs.openclaw.ai/gateway/config-tools/custom-providers), [Hermes custom providers](https://hermes-agent.nousresearch.com/docs/integrations/providers), and [Kilo OpenAI-compatible provider guide](https://kilo.ai/docs/ai-providers/openai-compatible) for their current provider configuration steps.
+An adapter can translate protocols, but its exact setup and tool-call behavior must be tested before relying on it. Do not paste an ALHarih key into third-party services unless you trust their key handling and data policies. See the official [VS Code custom endpoint guide](https://code.visualstudio.com/docs/agent-customization/model-providers), [OpenClaw custom providers](https://docs.openclaw.ai/gateway/config-tools/custom-providers), [Hermes custom providers](https://hermes-agent.nousresearch.com/docs/integrations/providers), [Kilo OpenAI-compatible provider guide](https://kilo.ai/docs/ai-providers/openai-compatible), and [Antigravity CLI key and endpoint settings](https://antigravity.google/docs/install?tab=cli).
 
 ## Billing, usage, and errors
 
