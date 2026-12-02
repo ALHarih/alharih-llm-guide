@@ -1,63 +1,48 @@
-# Use the ALHarih LLM API
+# ALHarih LLM API
 
-Public setup guide for using an ALHarih API key from scripts, applications, editors, and coding agents.
+Use an ALHarih inference key with scripts and OpenAI Chat Completions clients. This guide covers the API's verified interface and calls out where a client needs another protocol.
 
-> **Compatibility note:** The current ALHarih endpoint supports non-streaming, text-only OpenAI Chat Completions. It does not currently accept tool/function definitions or return tool calls. It is suitable for direct prompts and coding Q&A in compatible clients. It is **not yet a drop-in backend for autonomous coding-agent modes** that need streaming, tool calling, or file/terminal actions. The compatibility notes below are explicit about this limit.
+## Create a key
 
-## 1. Create an API key
-
-1. Sign in to your ALHarih account.
-2. Open **Dashboard → LLM Manager** and create a key.
-3. Choose the `inference` scope to send model requests. A `usage`-only key can read balance and usage but cannot generate responses.
-4. Copy and save the key when it is shown. It cannot be viewed again later.
-
-Store the key in a secret manager or environment variable. Do not commit it, paste it into project instructions, or put it in browser code or a public desktop/mobile app. If exposed, revoke it in LLM Manager and create another.
+1. Sign in to ALHarih and open **Dashboard → LLM Manager**.
+2. Create an API key with the `inference` scope. A `usage` key can read balance and usage but cannot generate responses.
+3. Copy the key when shown and store it in a secret manager or environment variable. Do not commit it or put it in browser code or a distributed app.
 
 ```sh
 export ALHARIH_API_KEY='YOUR_ALHARIH_INFERENCE_KEY'
 ```
 
-## 2. Endpoint details
+If exposed, revoke the key in LLM Manager and create another.
 
-| Setting | Value |
+## API endpoints
+
+| Purpose | Endpoint |
 |---|---|
-| API base URL | `https://alharih.com/api/llm/v1` |
-| Chat endpoint | `POST https://alharih.com/api/llm/v1/chat/completions` |
-| Models endpoint | `GET https://alharih.com/api/llm/v1/models` |
-| Usage endpoint | `GET https://alharih.com/api/llm/v1/usage?days=30` |
+| Base URL | `https://alharih.com/api/llm/v1` |
+| Chat Completions | `POST https://alharih.com/api/llm/v1/chat/completions` |
+| Models | `GET https://alharih.com/api/llm/v1/models` |
+| Usage | `GET https://alharih.com/api/llm/v1/usage?days=30` |
 | Authentication | `Authorization: Bearer $ALHARIH_API_KEY` |
-| Model ID | `claude-haiku-4-5-20251001` |
-| Request style | OpenAI Chat Completions, non-streaming |
+| Model | `claude-haiku-4-5-20251001` |
 
-Use the exact model ID returned by `/models`. Model IDs and pricing can change; check the models endpoint and your LLM Manager dashboard.
+Check `/models` and the LLM Manager dashboard for current model access and price.
 
-## 3. Verify the key with curl
-
-```sh
-curl https://alharih.com/api/llm/v1/models \
-  -H "Authorization: Bearer $ALHARIH_API_KEY"
-```
-
-Try a text completion:
+## Quick request
 
 ```sh
 curl https://alharih.com/api/llm/v1/chat/completions \
   -H "Authorization: Bearer $ALHARIH_API_KEY" \
   -H 'Content-Type: application/json' \
-  -H 'Idempotency-Key: alharih-guide-test-0001' \
   -d '{
     "model": "claude-haiku-4-5-20251001",
-    "messages": [{"role": "user", "content": "Explain what a REST API is in one sentence."}],
-    "stream": false,
+    "messages": [{"role":"user","content":"Explain a REST API in one sentence."}],
     "max_tokens": 128
   }'
 ```
 
-The `Idempotency-Key` is optional. Reuse it only for a retry of the **same** request. A successful response includes `choices[0].message.content`, token usage, and a request ID header.
+For retries, send an `Idempotency-Key` and reuse it only for the exact same request. Successful responses include `choices[0].message`, token usage, and an `X-Request-Id` header.
 
-## 4. OpenAI SDKs and compatible clients
-
-The API is compatible with the **text-only subset** of OpenAI Chat Completions. For example, with the OpenAI Python SDK:
+## OpenAI SDK
 
 ```sh
 python -m pip install openai
@@ -80,90 +65,152 @@ result = client.chat.completions.create(
 print(result.choices[0].message.content)
 ```
 
-The TypeScript OpenAI SDK uses the same base URL, key, model ID, and `chat.completions.create(...)` method. Keep both SDK examples server-side; a key embedded in a web app or distributed client can be extracted.
+The TypeScript OpenAI SDK uses the same base URL and `client.chat.completions.create(...)` method. Keep API keys in server-side code.
 
-### Supported request limits
+## Streaming
 
-- 1–40 messages. Roles are `system`, `user`, and `assistant`; every message's `content` must be a string.
-- Combined message text is limited to 64 KiB.
-- `stream` must be `false` or omitted.
-- `max_tokens` or `max_completion_tokens` may be set (not both), from 1 to 4096; default is 1024.
-- `temperature` supports 0–1; `top_p` supports values greater than 0 up to 1; `stop` accepts one string or up to four strings.
-- Tools/function calling, image content, audio, files, JSON mode, and the Responses API are not supported by this endpoint.
+Set `stream: true` to receive server-sent events (SSE). The stream sends incremental Chat Completions chunks and ends with `[DONE]` after the final response has been validated and usage settled.
 
-### Billing and usage
+```sh
+curl -N https://alharih.com/api/llm/v1/chat/completions \
+  -H "Authorization: Bearer $ALHARIH_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model":"claude-haiku-4-5-20251001",
+    "messages":[{"role":"user","content":"Count from one to five."}],
+    "stream":true,
+    "stream_options":{"include_usage":true},
+    "max_tokens":128
+  }'
+```
 
-Requests use the key owner's prepaid ALHarih AI credit. The current listed model rate is **$7 per million input tokens** and **$35 per million output tokens**; successful completed requests are settled using provider-reported token usage. Check current rates and balance in LLM Manager before running automated workloads.
+If a stream ends with a `request_pending` error or without `[DONE]`, its final outcome is unconfirmed. Check usage before retrying; do not blindly resend a potentially charged request. A client disconnect does not cancel upstream processing immediately, so usage may still settle.
+
+## Function tools
+
+Send standard OpenAI `tools` definitions and optional `tool_choice`. ALHarih returns function calls in `choices[0].message.tool_calls` (or fragmented tool-call deltas when streaming). The API does **not** run tools, access the user's files, or execute shell commands. The client must validate arguments and permissions, obtain any needed approval, execute the tool, then send its result in a `tool` message with the matching `tool_call_id`.
+
+Example request body:
+
+```json
+{
+  "model": "claude-haiku-4-5-20251001",
+  "messages": [{"role":"user","content":"What is 2 + 2? Use the calculator tool."}],
+  "tools": [{
+    "type":"function",
+    "function": {
+      "name":"calculator",
+      "description":"Evaluate a basic arithmetic expression",
+      "parameters":{"type":"object","properties":{"expression":{"type":"string"}},"required":["expression"],"additionalProperties":false}
+    }
+  }],
+  "tool_choice":"auto",
+  "max_tokens":256
+}
+```
+
+Tool support depends on the configured upstream model gateway. The API validates returned tool names against the request and settles usage before releasing the terminal stream chunks. Always validate the returned arguments in your own application; syntactically valid JSON is not guaranteed.
+
+## Limits and supported request shape
+
+- OpenAI Chat Completions only. `GET /models`, `GET /usage`, and `POST /chat/completions` are supported.
+- Model: `claude-haiku-4-5-20251001` (as returned by `/models`).
+- Up to 128 messages and 128 function definitions. Roles supported: `system`, `developer`, `user`, `assistant`, and `tool`; message content must be text or `null` for an assistant tool-call message.
+- Combined message text is limited to 128 KiB; the full request body is limited to 256 KiB. Each tool argument string is limited to 64 KiB.
+- Up to 4096 output tokens; default is 1024. `max_tokens` and `max_completion_tokens` are aliases but cannot both be set.
+- `temperature` range is 0–1; `top_p` is greater than 0 and up to 1; `stop` accepts one string or up to four strings.
+- Function tools, `tool_choice`, `parallel_tool_calls`, streaming, and `stream_options.include_usage` are supported.
+- Images, audio, files, JSON mode, and the OpenAI Responses API are not supported.
+
+## Ready-made client setup
+
+### Kilo Code
+
+In **Settings → Providers → Custom provider**, choose **OpenAI Compatible** and use:
+
+- Base URL: `https://alharih.com/api/llm/v1`
+- API key: your ALHarih inference key
+- Model ID: `claude-haiku-4-5-20251001`
+
+Enable tool calling for agent mode. Kilo's interface and supported options can change; if it reports a parameter error, check whether it is sending an unsupported feature such as image input or JSON mode.
+
+### OpenClaw
+
+Add a custom provider to OpenClaw's config. Set streaming usage compatibility because this API supports `stream_options.include_usage`:
+
+```json5
+{
+  models: {
+    mode: "merge",
+    providers: {
+      alharih: {
+        baseUrl: "https://alharih.com/api/llm/v1",
+        api: "openai-completions",
+        apiKey: "${ALHARIH_API_KEY}",
+        models: [{
+          id: "claude-haiku-4-5-20251001",
+          name: "ALHarih Haiku",
+          reasoning: false,
+          input: ["text"],
+          cost: { input: 7, output: 35, cacheRead: 0, cacheWrite: 0 },
+          maxTokens: 4096,
+          compat: { supportsUsageInStreaming: true }
+        }]
+      }
+    }
+  }
+}
+```
+
+The cost fields are per-million-token display values; confirm the current tariff in LLM Manager. OpenClaw config interpolation and secret storage depend on how you launch its Gateway. Keep the key in its secret/environment configuration, not a checked-in config file. Set this provider/model as the agent default using the model reference `alharih/claude-haiku-4-5-20251001` if it is not selected automatically.
+
+### Hermes Agent
+
+Hermes Agent supports custom OpenAI-compatible endpoints. Configure its custom provider with API/base URL `https://alharih.com/api/llm/v1`, `key_env: ALHARIH_API_KEY`, transport `chat_completions`, and default model `claude-haiku-4-5-20251001`. Store the environment variable in Hermes' secret environment file. Hermes tools run on the Hermes client; ALHarih only returns requested tool calls.
+
+### VS Code, Claude Code, Codex, and Antigravity
+
+- **VS Code:** Its custom model endpoint can use Chat Completions. Set the endpoint to `https://alharih.com/api/llm/v1` and the model ID above. Tool calling and streaming are supported by this API, but agent features still depend on the current VS Code client and account configuration.
+- **Claude Code:** Not directly compatible; it expects Anthropic Messages. Changing its URL alone does not translate the protocol.
+- **Codex CLI:** Not directly compatible as a custom provider; its documented custom provider uses the Responses API, which ALHarih does not expose.
+- **Google Antigravity:** Not directly compatible; its custom endpoint setting expects Gemini-compatible API behavior.
+
+An adapter can translate protocols, but its exact setup and tool-call behavior must be tested before relying on it. Do not paste an ALHarih key into third-party services unless you trust their key handling and data policies.
+
+## Billing, usage, and errors
+
+Requests use the key owner's prepaid ALHarih AI credit. The listed rate is $7 per million input tokens and $35 per million output tokens; successful completed requests settle using provider-reported usage. Check current rates and available, held, and spent credit in LLM Manager.
 
 ```sh
 curl 'https://alharih.com/api/llm/v1/usage?days=30' \
   -H "Authorization: Bearer $ALHARIH_API_KEY"
 ```
 
-Supported `days` values are `7`, `30`, and `90`. The endpoint reports available, held, and spent credit, API request/error totals, and whether model access is available.
+`days` can be `7`, `30`, or `90`.
 
-## 5. Coding agent and editor compatibility
-
-A client being able to save a custom API key does not mean the API implements every feature that client needs. The current ALHarih endpoint only handles simple text messages and a final, non-streaming answer.
-
-| Client | Current status with ALHarih API | Details |
-|---|---|---|
-| OpenAI SDKs, curl, custom scripts | **Works for text chat** | Use the base URL and model above. Your application must implement any surrounding workflow itself. |
-| VS Code Chat / custom endpoint | **Text chat only** | VS Code's Custom Endpoint supports Chat Completions. Set `toolCalling` to `false`; agentic edit tools and coding actions are not supported by this API. BYOK configuration does not replace other Copilot features. |
-| Kilo Code | **Not ready for coding-agent mode** | Kilo supports custom OpenAI-compatible endpoints, but its agent workflow depends on tool calling. ALHarih currently rejects `tools` and cannot execute agent tool cycles. A text-only chat integration may be possible only if the selected Kilo surface does not send tools. |
-| OpenClaw | **Not ready for agent mode** | OpenClaw can configure custom OpenAI Chat Completions providers, but its agents need tool calls to act. ALHarih's current endpoint cannot return those calls. |
-| Claude Code | **Not directly compatible** | Claude Code expects Anthropic's Messages API/protocol. ALHarih exposes OpenAI Chat Completions only. A URL override alone does not translate protocols; additionally, ALHarih does not currently support tool use. |
-| Codex CLI | **Not ready for coding-agent mode** | Codex's agent workflow requires its supported model API and tool interaction. ALHarih currently exposes neither the Responses API nor tool calls. |
-| Google Antigravity | **Not directly compatible** | Antigravity's documented custom endpoint setting is for Gemini-compatible endpoints, not this OpenAI Chat Completions API. |
-| Hermes or another coding agent | **Depends on the client** | It can make simple text requests only if it supports a custom OpenAI Chat Completions base URL, disables streaming, and sends only string-content messages. If it relies on tool calls, streaming, images, or Responses/Messages/Gemini APIs, it is not compatible for agent mode today. |
-
-A client can still call ALHarih for a separate text task (for example, explanation, planning, or review) while another provider powers its agent. Do not label that setup as ALHarih-powered autonomous coding: the actual file, terminal, browser, and MCP actions remain in the client/provider that performs them.
-
-### VS Code Chat setup (text only)
-
-In VS Code, open **Chat: Manage Language Models**, add a **Custom Endpoint**, and configure Chat Completions with:
-
-- URL: `https://alharih.com/api/llm/v1/chat/completions`
-- API key: enter it using VS Code's secure key prompt
-- Model ID: `claude-haiku-4-5-20251001`
-- Tool calling: off
-- Streaming: off, if the current VS Code version exposes this setting
-
-This is for chat responses only. VS Code agent workflows that require model tool calls are not supported by the current endpoint.
-
-## 6. Errors and safe retries
-
-| HTTP | Code | What to do |
+| HTTP | Code | Suggested action |
 |---:|---|---|
-| 400 | `invalid_request` | Check model ID, message roles/content, and unsupported parameters. |
-| 401 | `invalid_api_key` | Check that the key is active and correctly copied. |
+| 400 | `invalid_request` | Check model, roles, and supported fields. |
+| 401 | `invalid_api_key` | Check that the key is active and copied correctly. |
 | 402 | `insufficient_credit` | Add available credit to the account. |
 | 403 | `insufficient_scope` | Use an `inference` key for chat requests. |
-| 409 | `idempotency_conflict` / `request_already_processed` | Do not dispatch the same logical request again with a different payload under that key. |
-| 413 | `input_too_large` | Reduce the combined message text below 64 KiB. |
+| 409 | `idempotency_conflict` / `request_already_processed` | Do not reuse the same idempotency key with a different request. |
+| 413 | `input_too_large` | Reduce the request below the documented size limits. |
 | 429 | `rate_limited` | Respect `Retry-After`. |
-| 503 | `model_access_unavailable`, `request_pending`, or `api_unavailable` | Check model access and usage status before retrying. A pending/unknown outcome must not be blindly resent. |
+| 503 | `model_access_unavailable`, `request_pending`, or `api_unavailable` | Check model access and usage before retrying. Pending outcomes may still settle. |
 
-Keep the `X-Request-Id` response header when contacting support. Never log API keys or unredacted prompts in telemetry.
+Keep `X-Request-Id` when contacting support. Avoid logging API keys or unredacted prompts.
 
-## 7. What is needed for full coding-agent support
+## Verification status
 
-Before ALHarih can be advertised as a direct provider for autonomous coding agents, the API needs a reviewed compatibility target and implementation for at least:
-
-1. Tool/function definitions and tool-call responses, with safe multi-turn tool cycles.
-2. Streaming Chat Completions (or an explicitly supported native protocol per client).
-3. Capability discovery that accurately reports text, vision, tool, and context limits.
-4. Client-by-client integration tests that verify tool use, cancellation, errors, usage settlement, and safe retries.
-
-Until then, use this key for direct non-streaming text inference only.
+The API contract and streaming/tool-call handling have automated tests using synthetic OpenAI-compatible responses. A live production round-trip through the configured upstream model gateway has not been verified as part of this change; availability and behavior therefore depend on that gateway and model. The API does not provide a sandbox or execute client tools.
 
 ## Official client setup references
-
-Client setup changes over time; use the vendor docs for the latest UI and settings:
 
 - [VS Code: Add model providers and local models](https://code.visualstudio.com/docs/agent-customization/model-providers)
 - [Kilo Code: OpenAI-compatible provider](https://kilo.ai/docs/ai-providers/openai-compatible)
 - [OpenClaw: Custom providers and base URLs](https://docs.openclaw.ai/gateway/config-tools/custom-providers)
+- [Hermes Agent: Providers](https://github.com/NousResearch/hermes-agent/blob/main/website/docs/integrations/providers.md)
 - [Codex configuration reference](https://developers.openai.com/codex/config-reference)
 - [Claude Code documentation](https://docs.anthropic.com/en/docs/claude-code/overview)
 - [Google Antigravity CLI authentication](https://antigravity.google/docs/install)
