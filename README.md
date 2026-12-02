@@ -14,6 +14,28 @@ export ALHARIH_API_KEY='YOUR_ALHARIH_INFERENCE_KEY'
 
 If exposed, revoke the key in LLM Manager and create another.
 
+## One-command setup
+
+This installs the key into the current user's shell environment and checks that the key can read the ALHarih model list. It does not replace existing agent settings or claim to configure clients that use a different API protocol.
+
+Linux/macOS (Bash or Zsh):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ALHarih/alharih-llm-guide/main/setup.sh | bash
+```
+
+Windows PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/ALHarih/alharih-llm-guide/main/setup.ps1 | iex
+```
+
+The setup prompts for an **inference** key without echoing it, validates it against `/models`, and saves it in a per-user configuration file with restricted permissions. Bash/Zsh and PowerShell load the values in new terminal sessions. It sets `ALHARIH_API_KEY`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, and `ALHARIH_MODEL`. Never run these commands from a repository or device you do not trust; inspect the installer source first if you prefer.
+
+The command prepares shared credentials. Each application still needs its provider configured once, as described below. Kilo Code, OpenClaw, Hermes Agent, and VS Code's Custom Endpoint can use the API's OpenAI Chat Completions protocol. Use `https://alharih.com/api/llm/v1` as the base URL and `claude-haiku-4-5-20251001` as the model ID. If an app does not expand environment variables in its provider UI, paste the key there from your secret store rather than assuming this installer changed the app's settings.
+
+There is no honest one-command direct setup for every named agent today: Claude Code expects Anthropic Messages, Codex CLI expects the Responses API, while ALHarih currently exposes Chat Completions; Antigravity does not provide a supported generic custom endpoint in its documented CLI-auth flow. The setup command deliberately does not write incompatible URLs into those clients. Supporting them requires ALHarih protocol adapters and a supported custom-provider path in the client. A local shell variable alone does not add that compatibility.
+
 ## API endpoints
 
 | Purpose | Endpoint |
@@ -170,12 +192,12 @@ Hermes Agent supports custom OpenAI-compatible endpoints. Configure its custom p
 
 ### VS Code, Claude Code, Codex, and Antigravity
 
-- **VS Code:** Its custom model endpoint can use Chat Completions. Set the endpoint to `https://alharih.com/api/llm/v1` and the model ID above. Tool calling and streaming are supported by this API, but agent features still depend on the current VS Code client and account configuration.
+- **VS Code:** In **Chat: Manage Language Models → Add Models → Custom Endpoint**, select **Chat Completions**, then set the endpoint to `https://alharih.com/api/llm/v1` and the model ID above. Tool calling and streaming are supported by this API, but agent features still depend on the current VS Code client and account configuration.
 - **Claude Code:** Not directly compatible; it expects Anthropic Messages. Changing its URL alone does not translate the protocol.
 - **Codex CLI:** Not directly compatible as a custom provider; its documented custom provider uses the Responses API, which ALHarih does not expose.
 - **Google Antigravity:** Not directly compatible; its custom endpoint setting expects Gemini-compatible API behavior.
 
-An adapter can translate protocols, but its exact setup and tool-call behavior must be tested before relying on it. Do not paste an ALHarih key into third-party services unless you trust their key handling and data policies.
+An adapter can translate protocols, but its exact setup and tool-call behavior must be tested before relying on it. Do not paste an ALHarih key into third-party services unless you trust their key handling and data policies. See the official [VS Code custom endpoint guide](https://code.visualstudio.com/docs/agent-customization/model-providers), [OpenClaw custom providers](https://docs.openclaw.ai/gateway/config-tools/custom-providers), [Hermes custom providers](https://hermes-agent.nousresearch.com/docs/integrations/providers), and [Kilo OpenAI-compatible provider guide](https://kilo.ai/docs/ai-providers/openai-compatible) for their current provider configuration steps.
 
 ## Billing, usage, and errors
 
